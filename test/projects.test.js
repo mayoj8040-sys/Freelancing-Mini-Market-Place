@@ -18,15 +18,22 @@ test("project API with a temporary PostgreSQL table", async (t) => {
   const app = createApp(db).listen(0, "127.0.0.1");
   await new Promise((resolve) => app.once("listening", resolve));
   t.after(() => app.close());
+  let cookie = "";
   const call = async (method, path, body, status = 200) => {
     const res = await fetch(
       "http://127.0.0.1:" + app.address().port + "/api/projects" + path,
       {
         method,
-        headers: { "Content-Type": "application/json" },
+        headers: { Cookie: cookie, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       },
     );
+    if (res.headers.has("set-cookie")) {
+      const header = res.headers.get("set-cookie");
+      assert.match(header, /HttpOnly/);
+      if (process.env.RENDER === "true") assert.match(header, /; Secure/);
+      cookie = header.split(";")[0];
+    }
     const data = await res.json();
     assert.equal(res.status, status, JSON.stringify(data));
     return data;
@@ -66,11 +73,13 @@ test("project API with a temporary PostgreSQL table", async (t) => {
     assert.equal(updated.budget, 90000);
   });
   await t.test("isolates another owner", async () => {
-    await db.query("UPDATE projects SET owner_id='other'");
+    const first = cookie;
+    cookie = "";
     for (const m of ["GET", "PUT", "DELETE"])
       await call(m, path, m === "PUT" ? sample : undefined, 404);
     assert.deepEqual(await call("GET", ""), []);
-    await db.query("UPDATE projects SET owner_id='demo-client'");
+    assert.notEqual(cookie, first);
+    cookie = first;
   });
   await t.test("deletes and returns 404 on repeated lookup", async () => {
     await call("DELETE", path);

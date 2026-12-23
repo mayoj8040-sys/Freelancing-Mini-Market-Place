@@ -1,12 +1,39 @@
 import express from "express";
 
-const owner = "demo-client";
+import { createHash, randomBytes } from "node:crypto";
 const clean = (value) => (typeof value === "string" ? value.trim() : "");
 export function createApp(db) {
   const app = express();
   app.use(express.json({ limit: "24kb" }));
   app.use(express.static("dist"));
   const path = "/api/projects";
+  app.disable("x-powered-by");
+  app.get("/healthz", async (req, res) => {
+    await db.query("SELECT 1");
+    res.json({ ok: true });
+  });
+  app.use(path, (req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    const secure = process.env.RENDER === "true";
+    const name = secure ? "__Host-fmm" : "fmm";
+    const cookie = (req.headers.cookie || "")
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(name + "="));
+    let token = cookie?.slice(name.length + 1);
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) {
+      token = randomBytes(32).toString("hex");
+      res.cookie(name, token, {
+        httpOnly: true,
+        secure,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 30 * 86400000,
+      });
+    }
+    req.owner = createHash("sha256").update(token).digest("hex");
+    next();
+  });
   const fields =
     "id,title,description,skills,budget,to_char(deadline,'YYYY-MM-DD') AS deadline,status";
   app.param("id", (req, res, next) => {
@@ -25,7 +52,7 @@ export function createApp(db) {
   app.get(path, async (req, res) => {
     const result = await db.query(
       `SELECT ${fields} FROM projects WHERE owner_id=$1 ORDER BY id DESC`,
-      [owner],
+      [req.owner],
     );
     res.json(result.rows);
   });
@@ -34,7 +61,7 @@ export function createApp(db) {
       res,
       await db.query(
         `SELECT ${fields} FROM projects WHERE owner_id=$1 AND id=$2`,
-        [owner, req.params.id],
+        [req.owner, req.params.id],
       ),
     );
   });
@@ -76,7 +103,7 @@ export function createApp(db) {
     )
       error = "Choose today or later for an open project.";
     if (error) return res.status(400).json({ error });
-    const data = [owner, name, body, tags, budget, deadline, status];
+    const data = [req.owner, name, body, tags, budget, deadline, status];
     if (req.params.id) {
       sendOne(
         res,
@@ -102,7 +129,7 @@ export function createApp(db) {
       res,
       await db.query(
         "DELETE FROM projects WHERE owner_id=$1 AND id=$2 RETURNING id",
-        [owner, req.params.id],
+        [req.owner, req.params.id],
       ),
     );
   });
