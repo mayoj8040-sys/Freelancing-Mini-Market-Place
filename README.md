@@ -49,4 +49,8 @@ React renders the three views in src/main.jsx. Express serves the Vite build and
 
 The Node test suite uses a temporary PostgreSQL table on a single connection. It tests invalid fields, duplicate skills, retrieval, updates, closure, owner isolation and deletion. The test table disappears when the connection closes.
 
-**Scope** — All visitors use a single server-defined demo client. The server listens on loopback for a classroom demo. Authentication, proposals, payments and other marketplace modules remain design-only. Do not expose this demo as a multi-user service. Only project posting and management are implemented.
+## Render deployment
+
+Use the root render.yaml as a Blueprint. Review the free web and PostgreSQL plans before applying. The web service builds React, starts Express on Render’s assigned port and checks database connectivity at /healthz. The internal database URL is provided at deployment time. Never commit database credentials.
+
+**Demo scope** — Each browser profile gets a separate workspace identified by an HTTP-only cookie for 30 days. Clearing cookies or using another browser starts a different workspace. This classroom demo has no account recovery. Use sample data only. Only project posting and management are implemented.
